@@ -5,6 +5,7 @@ dist/
 .release-tools/
 __pycache__/
 *.log
+.dev-home
 
 # OS / editor
 .DS_Store

@@ -1083,6 +1083,9 @@ pub struct InputSettings {
     /// Group-wide circle gesture / trail switch, persisted and synchronized with LayoutSettings.
     #[serde(default = "default_true")]
     pub cursor_trail: bool,
+    /// Group-wide trail trigger: circle gesture (default) or any pointer motion.
+    #[serde(default)]
+    pub cursor_trail_trigger: oink_routing::CursorTrailTrigger,
     /// Group-wide ribbon-point lifetime (100–60000 ms), synchronized with LayoutSettings.
     #[serde(
         default = "oink_display::layout::default_cursor_trail_duration_ms",
@@ -3214,6 +3217,7 @@ fn test_input_settings() -> InputSettings {
         return_pointer_on_display_sleep: true,
         wake_displays_on_input: true,
         cursor_trail: true,
+        cursor_trail_trigger: oink_routing::CursorTrailTrigger::Gesture,
         cursor_trail_duration_ms: 270,
         gap_travel: false,
     }

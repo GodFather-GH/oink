@@ -42,6 +42,17 @@ impl Os {
     }
 }
 
+/// 光标定位尾迹的触发方式。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CursorTrailTrigger {
+    /// 在输入源上识别快速画圈（默认，保持旧行为）。
+    #[default]
+    Gesture,
+    /// 任意指针移动都触发，不再需要画圈。
+    Motion,
+}
+
 /// 焦点移交时有鼠标按钮按着（例如正在拖动）怎么办。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ButtonHandoff {
@@ -130,6 +141,10 @@ pub struct RoutingSettings {
     /// Runtime projection of the local owner preference.
     #[serde(skip)]
     pub cursor_trail: bool,
+    /// How the trail is triggered: circle gesture (default) or any pointer motion.
+    /// Runtime projection of the local owner preference.
+    #[serde(skip)]
+    pub cursor_trail_trigger: CursorTrailTrigger,
     #[serde(skip)]
     pub cursor_trail_duration_ms: u32,
     #[serde(skip)]
@@ -169,6 +184,7 @@ impl Default for RoutingSettings {
             edge_resistance_corner_fraction: 0.005,
             damping: Default::default(),
             cursor_trail: true,
+            cursor_trail_trigger: CursorTrailTrigger::Gesture,
             cursor_trail_duration_ms: oink_display::layout::DEFAULT_CURSOR_TRAIL_DURATION_MS,
             event_frequency: oink_display::layout::EventFrequency::default(),
         }

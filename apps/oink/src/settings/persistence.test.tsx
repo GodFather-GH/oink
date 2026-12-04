@@ -120,6 +120,14 @@ it.each(['clipboard','audio','input'] as const)('sends only the changed %s prefe
   });
   expect(mocks[group]).toHaveBeenCalledWith(group==='clipboard'?{send:false}:group==='audio'?{keep_local_playback:false}:{event_frequency:'hz125'});
 });
+it.each([false,true])('persists the motion trail trigger=%s as a gesture/motion patch',async motion=>{
+  mocks.state.input={...(mocks.state.input as object),cursor_trail_trigger:motion?'motion':'gesture'};
+  const {result}=renderHook(usePreferences);
+  expect(result.current.prefs.pointerTrailMotion).toBe(motion);
+  await act(async()=>result.current.set('pointerTrailMotion',!motion));
+  expect(mocks.input).toHaveBeenCalledTimes(1);
+  expect(mocks.input).toHaveBeenCalledWith({cursor_trail_trigger:motion?'gesture':'motion'});
+});
 it.each([['125','hz125'],['250','hz250'],['500','hz500']] as const)('maps the %s pointer limit to %s',async(limit,frequency)=>{
   const {result}=renderHook(usePreferences);
   await act(async()=>result.current.set('pollLimit',limit));

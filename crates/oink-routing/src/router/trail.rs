@@ -1,9 +1,10 @@
-//! 光标定位拖尾：在输入源上识别快速画圈，告诉指针所在的设备画拖尾。
+//! 光标定位拖尾：在输入源上识别触发方式，告诉指针所在的设备画拖尾。
 //!
-//! - **源端**（物理键鼠所在设备）：每个本机 `PointerDelta` 按手部 plane 喂给 [`CircleDetector`]，不论焦点
+//! 默认是快速画圈（[`CircleDetector`]）；`cursor_trail_trigger = motion` 时任意指针移动都会触发。
+//! - **源端**（物理键鼠所在设备）：每个本机 `PointerDelta` 按手部 plane 喂给当前触发方式的状态机，不论焦点
 //!   在哪台设备。触发后把「画拖尾」交给当前焦点机：焦点机是本机就记在本机，否则发
 //!   `ControlMsg::CursorTrail{active: true}`；焦点换到另一台设备时给旧的发 `false`、给新的发 `true`，
-//!   所以画圈途中跨设备不清零，拖尾跟着指针走。结束（停住、按下按钮、游戏模式、关闭设置）
+//!   所以触发途中跨设备不清零，拖尾跟着指针走。结束（停住、按下按钮、游戏模式、关闭设置）
 //!   时发 `false`。
 //! - **焦点机**：记下要它画拖尾的源（含本机）；有源、焦点在本机、不在游戏模式、本机光标没有按着的按钮、
 //!   本机设置开着时输出 `Output::CursorTrail{active: true}`，由服务进程按本机光标的轨迹绘制。
@@ -11,11 +12,72 @@
 
 use super::*;
 use crate::circle::CircleDetector;
+use crate::config::CursorTrailTrigger;
+
+/// Two native pixels in reference units: a tiny dead-zone against sensor jitter.
+const MOTION_TRIGGER_REFERENCE: f64 = 2.0 / 686.0;
+
+/// 任意指针移动触发的简化状态机（与画圈识别共用停顿生命周期）。
+#[derive(Debug, Default)]
+struct MotionTrail {
+    /// 尚未达到触发阈值的有符号位移（视平面 plane，按向量累计，抖动会互相抵消）。
+    pending: (f64, f64),
+    engaged: bool,
+    last_motion: Option<Micros>,
+}
+
+impl MotionTrail {
+    fn motion(&mut self, dx: f64, dy: f64, now: Micros, gap_us: u64) -> bool {
+        if !(dx.is_finite() && dy.is_finite()) {
+            return self.engaged;
+        }
+        if self.last_motion.is_some_and(|t| now > t + gap_us) {
+            self.stop();
+        }
+        if dx == 0.0 && dy == 0.0 {
+            return self.engaged;
+        }
+        self.last_motion = Some(now);
+        if !self.engaged {
+            self.pending.0 += dx;
+            self.pending.1 += dy;
+            if self.pending.0.hypot(self.pending.1) >= MOTION_TRIGGER_REFERENCE {
+                self.engaged = true;
+                self.pending = (0.0, 0.0);
+            }
+        }
+        self.engaged
+    }
+
+    fn stop(&mut self) {
+        self.pending = (0.0, 0.0);
+        self.engaged = false;
+        self.last_motion = None;
+    }
+
+    fn deadline(&self, gap_us: u64) -> Option<Micros> {
+        if !self.engaged && self.pending == (0.0, 0.0) {
+            return None;
+        }
+        self.last_motion.map(|t| t + gap_us + 1)
+    }
+
+    fn tick(&mut self, now: Micros, gap_us: u64) -> bool {
+        if self.last_motion.is_some_and(|t| now > t + gap_us) {
+            self.stop();
+        }
+        self.engaged
+    }
+}
 
 #[derive(Debug, Default)]
 pub(super) struct TrailState {
     /// 源端：画圈识别。
     detector: CircleDetector,
+    /// 源端：任意移动触发（`cursor_trail_trigger = motion`）。
+    motion: MotionTrail,
+    /// 源端：上一次处理时看到的触发方式，用于运行时切换后清掉另一台状态机的残留。
+    mode: Option<CursorTrailTrigger>,
     /// 源端：已让哪台设备画拖尾（本机或远端焦点机）。
     target: Option<DeviceId>,
     /// 焦点机：要本机画拖尾的源。
@@ -71,10 +133,45 @@ impl Router {
         } else {
             self.reference_per_native_unit()
         };
-        self.trail.detector.motion(dx * k, dy * k, now);
+        let (dx, dy) = (dx * k, dy * k);
+        match self.trail_mode() {
+            CursorTrailTrigger::Gesture => {
+                self.trail.detector.motion(dx, dy, now);
+            }
+            CursorTrailTrigger::Motion => {
+                let was = self.trail.motion.engaged;
+                self.trail.motion.motion(dx, dy, now, self.trail_gap_us());
+                if self.trail.motion.engaged && !was {
+                    tracing::debug!("cursor trail motion engaged");
+                }
+            }
+        }
     }
 
-    /// 源端能否识别：设置开着、不在游戏模式、本机外设没有按着按钮（拖动窗口、画图时画圈不触发）。
+    /// 源端的当前触发方式；运行时切换时清掉另一台状态机的残留状态。
+    fn trail_mode(&mut self) -> CursorTrailTrigger {
+        let mode = self.cfg.settings.cursor_trail_trigger;
+        if self.trail.mode != Some(mode) {
+            self.trail.detector.reset();
+            self.trail.motion.stop();
+            self.trail.mode = Some(mode);
+        }
+        mode
+    }
+
+    /// 画圈与移动触发共用的停顿时长（视平面参数，默认 120 ms）。
+    fn trail_gap_us(&self) -> u64 {
+        (self.trail.detector.params().max_gap_ms.max(0.0) * 1000.0) as u64
+    }
+
+    fn trail_engaged(&self) -> bool {
+        match self.cfg.settings.cursor_trail_trigger {
+            CursorTrailTrigger::Gesture => self.trail.detector.engaged(),
+            CursorTrailTrigger::Motion => self.trail.motion.engaged,
+        }
+    }
+
+    /// 源端能否识别：设置开着、不在游戏模式、本机外设没有按着按钮（拖动窗口、画图时不触发）。
     /// 不能时给出原因。
     fn trail_source_blocked(&self) -> Option<&'static str> {
         if !self.cfg.settings.cursor_trail {
@@ -90,18 +187,33 @@ impl Router {
 
     /// 源端清零识别；已触发时记下原因（识别器自己的结束原因见 `circle gesture ended`）。
     fn trail_reset(&mut self, why: &'static str) {
-        if self.trail.detector.engaged() {
+        if self.trail_engaged() {
             tracing::debug!(reason = why, "cursor trail source stopped");
         }
         self.trail.detector.reset();
+        self.trail.motion.stop();
     }
 
     pub(super) fn trail_deadline(&self) -> Option<Micros> {
-        self.trail.detector.deadline()
+        match self.cfg.settings.cursor_trail_trigger {
+            CursorTrailTrigger::Gesture => self.trail.detector.deadline(),
+            CursorTrailTrigger::Motion => self.trail.motion.deadline(self.trail_gap_us()),
+        }
     }
 
     pub(super) fn trail_tick(&mut self, now: Micros) {
-        self.trail.detector.tick(now);
+        match self.trail_mode() {
+            CursorTrailTrigger::Gesture => {
+                self.trail.detector.tick(now);
+            }
+            CursorTrailTrigger::Motion => {
+                let was = self.trail.motion.engaged;
+                self.trail.motion.tick(now, self.trail_gap_us());
+                if was && !self.trail.motion.engaged {
+                    tracing::debug!("cursor trail motion ended");
+                }
+            }
+        }
     }
 
     /// 焦点机：收到源的通知。
@@ -125,13 +237,14 @@ impl Router {
 
     /// 每个入口处理完后调用：源端按识别结果与当前焦点机更新通知；焦点机更新绘制状态。
     pub(super) fn trail_sync(&mut self) {
+        self.trail_mode();
         let me = self.me();
-        if self.trail.detector.engaged()
+        if self.trail_engaged()
             && let Some(why) = self.trail_source_blocked()
         {
             self.trail_reset(why);
         }
-        let want = self.trail.detector.engaged().then_some(self.holder);
+        let want = self.trail_engaged().then_some(self.holder);
         if want != self.trail.target {
             if let Some(old) = self.trail.target.take() {
                 if old == me {
@@ -484,5 +597,60 @@ mod tests {
                 assert_eq!(state.points[0].age_secs, 0.15);
             }
         }
+    }
+
+    #[test]
+    fn motion_trail_triggers_after_two_pixels_and_holds_until_pause() {
+        let mut m = MotionTrail::default();
+        assert!(!m.motion(1.0 / 686.0, 0.0, 0, 120_000));
+        assert!(m.motion(1.0 / 686.0, 0.0, 8_000, 120_000));
+        assert!(m.motion(-5.0 / 686.0, 0.0, 16_000, 120_000));
+        assert!(m.tick(136_000, 120_000));
+        assert!(!m.tick(136_001, 120_000));
+    }
+
+    #[test]
+    fn motion_trail_ignores_jitter_that_cancels_out() {
+        let mut m = MotionTrail::default();
+        for i in 0..100 {
+            let dx = (if i % 2 == 0 { 1.0 } else { -1.0 }) / 686.0;
+            assert!(!m.motion(dx, 0.0, i * 8_000, 120_000));
+        }
+    }
+
+    #[test]
+    fn motion_trigger_reports_a_local_trail_after_moving_two_pixels() {
+        let me = DeviceId([1; 32]);
+        let mut r = Router::new(
+            RouterConfig::new(
+                oink_foundation::session::Boot {
+                    device_id: me,
+                    nonce: [1; 16],
+                },
+                "local",
+                Os::Other,
+            ),
+            Arc::new(crate::SimpleLayout::new()),
+        );
+        r.cfg.settings.cursor_trail_trigger = CursorTrailTrigger::Motion;
+        r.trail_motion(0.5, 0.0, 0);
+        r.trail_sync();
+        assert!(!r.out.iter().any(|o| matches!(o, Output::CursorTrail { active: true })));
+        r.trail_motion(20.0, 0.0, 8_000);
+        r.trail_sync();
+        assert!(r.out.iter().any(|o| matches!(o, Output::CursorTrail { active: true })));
+        r.out.clear();
+        r.trail_tick(8_000 + 120_001);
+        r.trail_sync();
+        assert!(r.out.iter().any(|o| matches!(o, Output::CursorTrail { active: false })));
+        r.out.clear();
+        r.trail_motion(20.0, 0.0, 8_000 + 120_002);
+        r.trail_sync();
+        assert!(r.out.iter().any(|o| matches!(o, Output::CursorTrail { active: true })));
+        r.out.clear();
+        r.cfg.settings.cursor_trail = false;
+        r.trail_motion(20.0, 0.0, 8_000 + 120_010);
+        r.trail_sync();
+        assert!(!r.out.iter().any(|o| matches!(o, Output::CursorTrail { active: true })));
     }
 }

@@ -606,6 +606,11 @@ pub fn validate_value(option: LocalOption, value: &RawValue) -> Result<(), Contr
                 return Err(bad);
             }
         }
+        CursorTrailTrigger => {
+            if value.as_u64().map_err(invalid)? > 1 {
+                return Err(bad);
+            }
+        }
         RemoteScrollSpeed => {
             if !(0.1..=10.0).contains(&f64::read(value).map_err(invalid)?) {
                 return Err(bad);

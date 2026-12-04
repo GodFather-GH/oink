@@ -218,6 +218,7 @@ export interface InputSettings {
   wake_displays_on_input: boolean;
 
   cursor_trail: boolean;
+  cursor_trail_trigger: "gesture" | "motion";
   cursor_trail_duration_ms: number;
   /** Group setting, stored and shared with the layout. */
   gap_travel: boolean;

@@ -23,7 +23,7 @@ pub mod negotiation;
 pub mod router;
 pub mod simple_layout;
 
-pub use config::{ButtonHandoff, Os, RouterConfig, RoutingSettings};
+pub use config::{ButtonHandoff, CursorTrailTrigger, Os, RouterConfig, RoutingSettings};
 pub use display_layout::{LayoutModel, TopologyLayout};
 pub use hotkey::{Chord, ChordError, HotkeyBinding, Hotkeys, Mods};
 pub use layout::{LayoutQuery, ScreenId, ScreenPos, StepResult};

@@ -1127,6 +1127,8 @@ fn routing_message(message: &str) -> bool {
             | "cursor trail handoff"
             | "cursor trail"
             | "cursor trail source stopped"
+            | "cursor trail motion engaged"
+            | "cursor trail motion ended"
             | "FocusEnter arrived after another device announced this handoff: entering now"
             | "ignoring stale FocusEnter; sending our focus back"
             | "sharing paused: ignoring FocusEnter"

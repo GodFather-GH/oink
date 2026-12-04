@@ -179,10 +179,15 @@ export const SECTIONS: SectionMeta[] = [
             { id: 'nativeMultifinger', parent: 'touchpadInject', get label() { return tr('注入原生多指手势'); }, get desc() { return tr('关闭后，缩放和多指手势改用快捷键映射；不影响双指滚动'); }, get keywords() { return tr('触控板 多指 手势 缩放 捏合 快捷键 原生 precision touchpad'); }, only: 'win' },
             { id: 'macScrollFeel', parent: 'touchpadInject', get label() { return tr('模拟 Mac 触摸板滚动'); }, get desc() { return tr('被 Mac 的触摸板操控时，还原其双指滚动手感'); }, get keywords() { return tr('触控板 滚动 Mac macOS 双指 手感 惯性'); }, only: 'win' },
             { id: 'pointerTrail', get label() {
-                    return tr('快速画圈显示指针尾迹');
+                    return tr('显示指针定位尾迹');
                 }, get desc() {
-                    return tr('找不到指针时，快速画圈晃动鼠标，指针会拖出尾迹');
+                    return tr('找不到指针时，用画圈或移动鼠标显示尾迹');
                 }, get keywords() { return tr('指针 光标 找不到 晃动'); } },
+            { id: 'pointerTrailMotion', parent: 'pointerTrail', get label() {
+                    return tr('移动鼠标时显示尾迹');
+                }, get desc() {
+                    return tr('无需画圈，移动鼠标就会显示尾迹；停止移动后自动淡出');
+                }, get keywords() { return tr('指针 光标 移动 尾迹 画圈'); } },
         ],
     },
     {

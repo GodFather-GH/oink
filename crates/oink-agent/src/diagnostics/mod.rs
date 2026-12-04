@@ -926,6 +926,13 @@ fn runtime_environment(node: &crate::node::Node, anon: &Anonymizer) -> Snapshot 
                 settings.routing.return_pointer_on_display_sleep,
             ),
             ("cursor_trail".into(), settings.routing.cursor_trail),
+            (
+                "cursor_trail_motion".into(),
+                matches!(
+                    settings.routing.cursor_trail_trigger,
+                    oink_routing::CursorTrailTrigger::Motion
+                ),
+            ),
         ]
         .into(),
         routing_numbers: [

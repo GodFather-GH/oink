@@ -801,6 +801,7 @@ pub(crate) fn input_settings(node: &Node) -> InputSettings {
         return_pointer_on_display_sleep: r.return_pointer_on_display_sleep,
         wake_displays_on_input: r.wake_displays_on_input,
         cursor_trail: r.cursor_trail,
+        cursor_trail_trigger: r.cursor_trail_trigger,
         cursor_trail_duration_ms: s.cursor_trail_duration_ms,
         gap_travel: layout_settings.gap_travel,
     }
@@ -1495,6 +1496,7 @@ impl AgentApi for Node {
             routing.return_pointer_on_display_sleep = s.return_pointer_on_display_sleep;
             routing.wake_displays_on_input = s.wake_displays_on_input;
             routing.cursor_trail = s.cursor_trail;
+            routing.cursor_trail_trigger = s.cursor_trail_trigger;
             candidate.cursor_trail_duration_ms = s.cursor_trail_duration_ms;
             candidate.event_frequency = s.event_frequency;
             candidate.emergency_hold_ms = emergency_hold;

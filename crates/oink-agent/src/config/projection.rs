@@ -75,6 +75,14 @@ pub(super) fn values(settings: &Settings) -> Vec<(LocalOption, RawValue)> {
             .write(),
         ),
         (CursorTrail, r.cursor_trail.write()),
+        (
+            CursorTrailTrigger,
+            (match r.cursor_trail_trigger {
+                oink_routing::CursorTrailTrigger::Gesture => 0u32,
+                oink_routing::CursorTrailTrigger::Motion => 1,
+            })
+            .write(),
+        ),
         (CursorTrailDuration, settings.cursor_trail_duration_ms.write()),
         (RemoteScrollSpeed, r.remote_scroll_speed.write()),
         (InputTransform, transform(&settings.input_transform)),
@@ -347,6 +355,13 @@ pub(super) fn apply(owner: &OwnerStore, settings: &mut Settings) -> Result<(), S
                 }
             }
             CursorTrail => settings.routing.cursor_trail = bool::read(&value)?,
+            CursorTrailTrigger => {
+                settings.routing.cursor_trail_trigger = match value.as_u64()? {
+                    0 => oink_routing::CursorTrailTrigger::Gesture,
+                    1 => oink_routing::CursorTrailTrigger::Motion,
+                    _ => return Err(StoreError::Invalid),
+                }
+            }
             CursorTrailDuration => settings.cursor_trail_duration_ms = u32::read(&value)?,
             RemoteScrollSpeed => settings.routing.remote_scroll_speed = f64::read(&value)?,
             InputTransform => {
@@ -436,6 +451,7 @@ pub(super) fn local(settings: &Settings) -> serde_json::Value {
         "dnd",
         "remote_scroll_speed",
         "cursor_trail",
+        "cursor_trail_trigger",
         "accept_contacts",
         "touchpad_injection",
         "native_multifinger",

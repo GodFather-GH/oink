@@ -201,6 +201,10 @@ impl AgentConfig {
             oink_protocol::v1::RawValue::Bool(true),
         )?;
         extended |= owner.ensure_option(
+            oink_protocol::v1::dto::LocalOption::CursorTrailTrigger,
+            oink_protocol::v1::RawValue::Uint(0),
+        )?;
+        extended |= owner.ensure_option(
             oink_protocol::v1::dto::LocalOption::DisableHiddenDisplays,
             oink_protocol::v1::RawValue::Bool(false),
         )?;
@@ -1140,6 +1144,10 @@ mod tests {
         assert_eq!(s.screen_preferences.device_gain, 1.0);
         assert_eq!(s.routing.event_frequency, s.event_frequency);
         assert_eq!(s.routing.cursor_trail_duration_ms, s.cursor_trail_duration_ms);
+        assert_eq!(
+            s.routing.cursor_trail_trigger,
+            oink_routing::CursorTrailTrigger::Gesture
+        );
         assert_eq!(s.log_max_mb.bytes(), 1_024_000_000);
         assert_eq!(s.theme_accent.light.as_str(), "#FF6B8E");
         assert_eq!(s.theme_accent.dark.as_str(), "#FF6B8E");
@@ -1506,6 +1514,29 @@ mod display_policy_defaults_tests {
     use super::*;
     use base64::Engine;
     use oink_protocol::v1::{RawValue, dto::LocalOption};
+
+    #[test]
+    fn cursor_trail_trigger_defaults_to_gesture_and_preserves_motion() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut owner = owner::OwnerStore::new(projection::values(&Settings::default())).unwrap();
+        assert_eq!(owner.value(LocalOption::CursorTrailTrigger), Some(RawValue::Uint(0)));
+        owner
+            .replace_value(LocalOption::CursorTrailTrigger, 1, RawValue::Uint(1))
+            .unwrap();
+        std::fs::write(
+            dir.path().join(SETTINGS_FILE),
+            serde_json::to_vec(&serde_json::json!({
+                "schema":1,"local":{},"device_options_cbor":base64::engine::general_purpose::STANDARD.encode(owner.encode().unwrap())
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let loaded = AgentConfig::load_from(dir.path()).unwrap();
+        assert_eq!(
+            loaded.settings.routing.cursor_trail_trigger,
+            oink_routing::CursorTrailTrigger::Motion
+        );
+    }
 
     #[test]
     fn arrangement_defaults_on_but_explicit_off_is_preserved_without_migration() {

@@ -59,6 +59,7 @@ export interface Prefs {
     quickerCompat: boolean;
     syncUnlock: boolean;
     pointerTrail: boolean;
+    pointerTrailMotion: boolean;
     clipReceive: boolean;
     clipSend: boolean;
     clipDedupe: boolean;
@@ -99,6 +100,7 @@ export const DEFAULT_PREFS: Prefs = {
     quickerCompat: false,
     syncUnlock: false,
     pointerTrail: true,
+    pointerTrailMotion: false,
     clipReceive: true,
     clipSend: true,
     clipDedupe: true,
